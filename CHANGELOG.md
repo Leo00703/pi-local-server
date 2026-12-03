@@ -6,14 +6,16 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 
 ## [Unreleased]
 
-### Added
-- Community files: contributing guide, security policy, code of conduct, issue forms, pull request template, Dependabot configuration.
-- `docs/` pages for configuration, engines and security.
-
-### Changed
-- Reorganised the README around installation and a quick start; reference material moved to `docs/`.
-
 ## pi-local-server
+
+### [0.2.2] - 2026-12-03
+
+#### Fixed
+- Several `llama-server` instances on one machine are all found: ports `8081`–`8089` are probed as well as `8080`.
+- Tailscale peers are named by their Tailscale machine name (as in `tailscale status`) instead of the OS hostname.
+
+#### Added
+- Community files (contributing guide, security policy, code of conduct, issue forms, PR template, Dependabot) and `docs/` pages for configuration, engines and security; README reorganised around a quick start.
 
 ### [0.2.1] - 2026-11-14
 
@@ -47,6 +49,11 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 
 ## opencode-local-server
 
+### [opencode 0.1.2] - 2026-12-03
+
+#### Fixed
+- Same discovery fixes as `pi-local-server` 0.2.2 (llama.cpp ports `8081`–`8089`, Tailscale machine names).
+
 ### [opencode 0.1.1] - 2026-11-14
 
 #### Changed
@@ -57,9 +64,11 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 #### Added
 - First release: OpenCode plugin using the same discovery core. Works with OpenCode 1.x and 2.x (2.x refreshes every minute).
 
-[Unreleased]: https://github.com/Leo00703/pi-local-server/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Leo00703/pi-local-server/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Leo00703/pi-local-server/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Leo00703/pi-local-server/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Leo00703/pi-local-server/releases/tag/v0.2.0
 
+[opencode 0.1.2]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.2
 [opencode 0.1.1]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.1
 [opencode 0.1.0]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.0

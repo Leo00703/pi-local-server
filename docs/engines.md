@@ -30,7 +30,7 @@ Image input is enabled for models the server advertises as vision-capable (llama
 
 ## Default ports
 
-llama.cpp `8080`, Strata `8080` / `8095`, LM Studio `1234`, Ollama `11434`, vLLM `8000`, SGLang `30000` / `30010`, Jan `1337`, MLX-LM `8080`, Unsloth Desktop `1234` / `8000`, Atomic Chat `1234` / `8000`, llama-swap `8080`, LocalAI `8080`, llamafile `8080`, KoboldCpp `5001`, text-generation-webui `5000`, Xinference `9997`, LiteLLM proxy `4000`, GPT4All `48950`, HuggingFace TGI `8080`, TabbyAPI `5000`, Aphrodite `2242`.
+llama.cpp `8080`–`8089` (one port per `llama-server` instance), Strata `8080` / `8095`, LM Studio `1234`, Ollama `11434`, vLLM `8000`, SGLang `30000` / `30010`, Jan `1337`, MLX-LM `8080`, Unsloth Desktop `1234` / `8000`, Atomic Chat `1234` / `8000`, llama-swap `8080`, LocalAI `8080`, llamafile `8080`, KoboldCpp `5001`, text-generation-webui `5000`, Xinference `9997`, LiteLLM proxy `4000`, GPT4All `48950`, HuggingFace TGI `8080`, TabbyAPI `5000`, Aphrodite `2242`.
 
 ## Making a server reachable
 

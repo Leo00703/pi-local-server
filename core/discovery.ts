@@ -145,8 +145,10 @@ interface TailscaleStatusJson {
 export interface TailscalePeer {
   /** What we connect to: the tailnet IPv4 (stable, no MagicDNS needed), else the DNS name. */
   address: string;
-  /** Short machine name for display, e.g. `desktop`. */
+  /** Short machine name for display, e.g. `desktop`: the Tailscale machine name (first label of its MagicDNS name). */
   name: string;
+  /** The OS hostname, when it differs from the Tailscale machine name (a machine renamed in the admin console). */
+  osHostName?: string;
   /** The peer's LAN IPv4 when Tailscale talks to it directly (status `CurAddr`), else undefined. */
   lanAddress?: string;
 }
@@ -167,8 +169,13 @@ export function parseTailscalePeers(jsonText: string): TailscalePeer[] {
       const address = ip4 ?? dns ?? p.HostName;
       if (!address || seen.has(address)) continue;
       seen.add(address);
-      const lan = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(p.CurAddr ?? "")?.[1];
-      out.push({ address, name: p.HostName || dns?.split(".")[0] || address, ...(lan ? { lanAddress: lan } : {}) });
+      // CurAddr is the peer's public address when the direct path goes over the internet: only a private one is its LAN address.
+      const cur = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(p.CurAddr ?? "")?.[1];
+      const lan = cur && isPrivateHost(cur) && !cur.startsWith("100.") ? cur : undefined;
+      // The Tailscale machine name is what the user sees in the admin console and in `tailscale status`.
+      const name = dns?.split(".")[0] || p.HostName || address;
+      const osHostName = p.HostName && p.HostName.toLowerCase() !== name.toLowerCase() ? p.HostName : undefined;
+      out.push({ address, name, ...(osHostName ? { osHostName } : {}), ...(lan ? { lanAddress: lan } : {}) });
     }
     return out.slice(0, 64);
   } catch {
@@ -221,7 +228,7 @@ export async function getTailscaleHosts(exec: ExecFn | undefined): Promise<strin
 }
 
 /** Unique ports from enabled defs (cap to keep scans fast). */
-export function uniquePorts(portsPerDef: number[][], cap = 24): number[] {
+export function uniquePorts(portsPerDef: number[][], cap = 32): number[] {
   const set = new Set<number>();
   for (const ports of portsPerDef) for (const p of ports) set.add(p);
   return [...set].slice(0, cap);

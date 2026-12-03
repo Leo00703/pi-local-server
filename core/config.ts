@@ -34,7 +34,8 @@ export interface ServerDef {
 }
 
 export const SERVER_DEFS: ServerDef[] = [
-  { type: "llamacpp", label: "llama.cpp", ports: [8080], priority: 1 },
+  // Several llama-server instances on one machine usually count up from 8080.
+  { type: "llamacpp", label: "llama.cpp", ports: [8080, 8081, 8082, 8083, 8084, 8085, 8086, 8087, 8088, 8089], priority: 1 },
   { type: "lmstudio", label: "LM Studio", ports: [1234], priority: 2 },
   { type: "ollama", label: "Ollama", ports: [11434], priority: 3 },
   { type: "vllm", label: "vLLM", ports: [8000], priority: 4 },

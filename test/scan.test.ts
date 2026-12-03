@@ -54,7 +54,7 @@ describe("scanAll", () => {
     const servers = await run();
     assert.deepEqual(servers.map((s) => s.server.host), ["100.64.0.2"]);
     assert.equal(servers[0]!.server.source, "tailscale");
-    assert.equal(servers[0]!.server.hostName, "DESKTOP");
+    assert.equal(servers[0]!.server.hostName, "desktop");
   });
 
   it("still merges them when Tailscale only reports the direct address after the first probes", async () => {

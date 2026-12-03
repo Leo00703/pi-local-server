@@ -13,7 +13,7 @@ describe("tailscale status parsing", () => {
   it("yields exactly one address per online peer (no DNS+IP duplicates)", () => {
     const peers = parseTailscalePeers(status);
     assert.deepEqual(peers, [
-      { address: "100.64.0.2", name: "DESKTOP", lanAddress: "192.168.1.50" },
+      { address: "100.64.0.2", name: "desktop", lanAddress: "192.168.1.50" },
       { address: "nas.example.ts.net", name: "nas" },
     ]);
   });
@@ -23,6 +23,23 @@ describe("tailscale status parsing", () => {
     assert.ok(!addresses.includes("100.64.0.3"));
     assert.ok(!addresses.includes("100.64.0.1"));
     assert.equal(addresses.length, 2);
+  });
+
+  it("names a peer by its Tailscale machine name and ignores a public direct address", () => {
+    const renamed = JSON.stringify({
+      Peer: {
+        k: {
+          HostName: "lab-box",
+          DNSName: "gpu-server.example.ts.net.",
+          TailscaleIPs: ["100.64.0.9"],
+          Online: true,
+          CurAddr: "203.0.113.7:41641",
+        },
+      },
+    });
+    assert.deepEqual(parseTailscalePeers(renamed), [
+      { address: "100.64.0.9", name: "gpu-server", osHostName: "lab-box" },
+    ]);
   });
 
   it("returns [] on garbage", () => {

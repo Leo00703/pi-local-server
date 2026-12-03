@@ -164,7 +164,10 @@ export async function scanAll(ctx: ScanContext): Promise<ScanResult> {
     // A peer the user listed by name or address is probed through that entry only.
     const explicit = new Set(config.extraHosts.map((h) => h.toLowerCase()));
     const peers = (await withTimeout(getTailscalePeers(ctx.exec), 4000, [])).filter(
-      (p) => !explicit.has(p.name.toLowerCase()) && !explicit.has(p.address.toLowerCase()),
+      (p) =>
+        !explicit.has(p.name.toLowerCase()) &&
+        !explicit.has(p.address.toLowerCase()) &&
+        !(p.osHostName && explicit.has(p.osHostName.toLowerCase())),
     );
     peerCount = peers.length;
     for (const peer of peers) {

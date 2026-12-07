@@ -1,4 +1,11 @@
-import { apiKeyFor, inputLimitFor, providerNameFor, type DiscoveredModel, type LocalServerConfig } from "../../core/config.js";
+import {
+  apiKeyFor,
+  inputLimitFor,
+  providerNameFor,
+  thinkingVariants,
+  type DiscoveredModel,
+  type LocalServerConfig,
+} from "../../core/config.js";
 import type { FoundServer } from "../../core/scan.js";
 
 /** The slice of OpenCode's `provider` config entry this plugin writes (see @opencode-ai/sdk `Config`). */
@@ -18,6 +25,23 @@ export interface OpenCodeModel {
   limit: { context: number; output: number };
   modalities: { input: Array<"text" | "image">; output: Array<"text"> };
   cost: { input: number; output: number };
+  /** Thinking levels to pick from (1.x `variants`: name -> provider options for that request). */
+  variants?: Record<string, Record<string, unknown>>;
+}
+
+/**
+ * 1.x variants are provider options. `reasoningEffort` is the AI SDK's own option for the
+ * `reasoning_effort` body field; anything else (the template's `chat_template_kwargs`) is passed as is.
+ */
+export function v1Variants(m: DiscoveredModel): Record<string, Record<string, unknown>> | undefined {
+  const variants = thinkingVariants(m);
+  if (variants.length === 0) return undefined;
+  return Object.fromEntries(
+    variants.map((v) => [
+      v.id,
+      typeof v.body.reasoning_effort === "string" ? { reasoningEffort: v.body.reasoning_effort } : v.body,
+    ]),
+  );
 }
 
 /**
@@ -37,6 +61,7 @@ export function toOpenCodeModel(m: DiscoveredModel, config: Pick<LocalServerConf
     limit: { context, output: Math.min(m.maxTokens, context) },
     modalities: { input: m.vision ? ["text", "image"] : ["text"], output: ["text"] },
     cost: { input: 0, output: 0 },
+    ...(v1Variants(m) ? { variants: v1Variants(m)! } : {}),
   };
 }
 
@@ -67,13 +92,20 @@ export interface V2ModelInfo {
   name: string;
   capabilities: { tools: boolean; input: string[]; output: string[]; temperature: boolean };
   compatibility: { maxTokensField: "max_tokens" };
-  variants: never[];
+  /** Thinking levels to pick from: each adds its fields to the request body. */
+  variants: V2Variant[];
   time: { released: number };
   cost: never[];
   status: "active";
   enabled: boolean;
   /** `input`: how much of `context` one request may fill (OpenCode compacts against it). */
   limit: { context: number; input?: number; output: number };
+}
+
+/** OpenCode 2.x `Model.Variant`: `{ id, settings?, headers?, body? }`. */
+export interface V2Variant {
+  id: string;
+  body: Record<string, unknown>;
 }
 
 export interface V2ProviderInfo {
@@ -127,7 +159,7 @@ export function toV2Entry(found: FoundServer, config: LocalServerConfig): V2Prov
         temperature: true,
       },
       compatibility: { maxTokensField: "max_tokens" },
-      variants: [],
+      variants: thinkingVariants(m).map((v) => ({ id: v.id, body: v.body })),
       time: { released: 0 },
       cost: [],
       status: "active",

@@ -2,7 +2,7 @@
 //   npm run live-check
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { inputLimitFor, loadConfig } from "../core/config.js";
+import { inputLimitFor, loadConfig, thinkingVariants } from "../core/config.js";
 import { tailscaleCliCandidates, type ExecFn } from "../core/discovery.js";
 import { scanAll } from "../core/scan.js";
 
@@ -46,6 +46,8 @@ for (const { server, models } of found.values()) {
       `    ${m.id.slice(0, 48).padEnd(48)} ctx=${String(m.contextWindow).padStart(7)} (${m.contextSource})` +
         `${planned ? ` input=${planned}` : ""} output=${planned ? Math.min(m.maxTokens, planned) : m.maxTokens}${slots} ${modality}${m.reasoning ? " reasoning" : ""}`,
     );
+    const variants = thinkingVariants(m).map((v) => v.id);
+    if (variants.length > 0) console.log(`      thinking variants: ${variants.join(", ")}`);
   }
   if (models.length > 5) console.log(`    ... ${models.length - 5} more`);
 }

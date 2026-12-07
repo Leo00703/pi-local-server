@@ -106,6 +106,38 @@ export interface DiscoveredModel {
    * args). `null`: not determinable (llama.cpp `/props` does not say). Absent: single slot / unknown engine.
    */
   sharedKv?: boolean | null;
+  /** How thinking can be steered per request, when the server says so (llama.cpp `chat_template_caps`). */
+  thinking?: ThinkingControl;
+}
+
+/**
+ * Per-request thinking controls a server advertises. Nothing here is guessed: llama.cpp publishes the
+ * `reasoning_effort` levels its chat template renders distinctly, and which ones it rejects (a 400).
+ */
+export interface ThinkingControl {
+  /** How to switch thinking off for one request: `reasoning_effort: "none"`, or the template's `enable_thinking`. */
+  off?: "reasoning_effort" | "enable_thinking";
+  /** `reasoning_effort` values the template renders distinctly, lowest to highest. */
+  levels: string[];
+}
+
+/** A named per-request setting an agent can offer (OpenCode calls them variants): what to add to the request body. */
+export interface ThinkingVariant {
+  id: string;
+  body: Record<string, unknown>;
+}
+
+/** The thinking choices for a model: `none` (off) when possible, then each effort level the server accepts. */
+export function thinkingVariants(m: Pick<DiscoveredModel, "thinking">): ThinkingVariant[] {
+  const t = m.thinking;
+  if (!t) return [];
+  const out: ThinkingVariant[] = [];
+  if (t.off === "reasoning_effort") out.push({ id: "none", body: { reasoning_effort: "none" } });
+  if (t.off === "enable_thinking") out.push({ id: "none", body: { chat_template_kwargs: { enable_thinking: false } } });
+  for (const level of t.levels) {
+    if (level !== "none" && !out.some((v) => v.id === level)) out.push({ id: level, body: { reasoning_effort: level } });
+  }
+  return out;
 }
 
 /** True when concurrent requests may have to fit in the same `contextWindow` (see [inputLimitFor]). */

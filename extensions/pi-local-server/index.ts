@@ -9,6 +9,7 @@ import {
   providerNameFor,
   type DiscoveredModel,
   type DiscoveredServer,
+  inputLimitFor,
   type LocalServerConfig,
   type ServerType,
 } from "../../core/config.js";
@@ -26,23 +27,31 @@ interface ProviderRecord {
 /** Engines known to honour `stream_options.include_usage` (exact token accounting drives compaction). */
 const STREAM_USAGE_TYPES = new Set<ServerType>(["llamacpp", "lmstudio", "ollama", "vllm", "sglang"]);
 
-function toProviderModels(models: DiscoveredModel[], type: ServerType) {
-  return models.map((m) => ({
-    id: m.id,
-    name: m.name ?? m.id,
-    reasoning: m.reasoning,
-    input: (m.vision ? ["text", "image"] : ["text"]) as ("text" | "image")[],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: m.contextWindow,
-    maxTokens: m.maxTokens,
-    compat: {
-      supportsStore: false,
-      supportsDeveloperRole: false,
-      supportsReasoningEffort: false,
-      maxTokensField: "max_tokens" as const,
-      ...(STREAM_USAGE_TYPES.has(type) ? { supportsUsageInStreaming: true } : {}),
-    },
-  }));
+/**
+ * Pi plans compaction against `contextWindow`. Where parallel requests share one KV pool (a llama.cpp
+ * server with several slots and `--kv-unified`) that is lowered to what one request may fill, so a
+ * parallel request (compaction summary, sub-agent) still finds room; see `inputLimitFor`.
+ */
+function toProviderModels(models: DiscoveredModel[], type: ServerType, config: Pick<LocalServerConfig, "parallelHeadroom">) {
+  return models.map((m) => {
+    const contextWindow = inputLimitFor(m, config) ?? m.contextWindow;
+    return {
+      id: m.id,
+      name: m.name ?? m.id,
+      reasoning: m.reasoning,
+      input: (m.vision ? ["text", "image"] : ["text"]) as ("text" | "image")[],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow,
+      maxTokens: Math.min(m.maxTokens, contextWindow),
+      compat: {
+        supportsStore: false,
+        supportsDeveloperRole: false,
+        supportsReasoningEffort: false,
+        maxTokensField: "max_tokens" as const,
+        ...(STREAM_USAGE_TYPES.has(type) ? { supportsUsageInStreaming: true } : {}),
+      },
+    };
+  });
 }
 
 export default async function (pi: ExtensionAPI) {
@@ -73,7 +82,7 @@ export default async function (pi: ExtensionAPI) {
       baseUrl: server.baseUrl,
       apiKey: apiKeyFor(server.host, server.port, config),
       api: "openai-completions",
-      models: toProviderModels(rec.models, server.type),
+      models: toProviderModels(rec.models, server.type, config),
       async refreshModels({ signal }: { signal: AbortSignal }) {
         try {
           if ((await refreshRecord(providerId, signal)).changed) await persist();
@@ -81,7 +90,7 @@ export default async function (pi: ExtensionAPI) {
           // keep the last known models
         }
         const current = records.get(providerId) ?? rec;
-        return toProviderModels(current.models, server.type);
+        return toProviderModels(current.models, server.type, config);
       },
     });
   }

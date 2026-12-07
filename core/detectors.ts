@@ -246,6 +246,35 @@ export function effectiveLlamaContext(s: LlamaLaunchSettings): number | null {
   return s.ctxSize;
 }
 
+/** Parallel slots and whether they share one KV pool, from what the server states about itself. */
+export interface SlotInfo {
+  parallelSlots?: number;
+  sharedKv?: boolean | null;
+}
+
+/**
+ * From launch args / a preset (router mode), where the answer is certain: `--kv-unified` shares one
+ * pool, and explicit slots without it split the context. Without an explicit `-np` and without
+ * `--kv-unified` the server picks by itself, so it is not determinable (`null`).
+ */
+export function slotInfoFromLaunch(s: LlamaLaunchSettings, hasLaunchInfo: boolean): SlotInfo {
+  if (!hasLaunchInfo) return {};
+  if (s.parallel === 1) return { parallelSlots: 1, sharedKv: false };
+  if (s.kvUnified) return { ...(s.parallel ? { parallelSlots: s.parallel } : {}), sharedKv: true };
+  if (s.parallel) return { parallelSlots: s.parallel, sharedKv: false };
+  return { sharedKv: null };
+}
+
+function hasLaunchInfo(status: { args?: unknown; preset?: unknown } | undefined): boolean {
+  return (Array.isArray(status?.args) && status.args.length > 0) || (typeof status?.preset === "string" && status.preset.trim() !== "");
+}
+
+/** `/props` of a running llama.cpp: `total_slots`. It does not say whether the KV pool is shared. */
+function slotInfoFromProps(props: unknown): SlotInfo {
+  const slots = isRecord(props) ? positiveInt(props.total_slots) : null;
+  return slots ? { parallelSlots: slots, sharedKv: slots > 1 ? null : false } : {};
+}
+
 function nCtxFromProps(props: unknown): number | null {
   if (!isRecord(props)) return null;
   const dgs = isRecord(props.default_generation_settings) ? props.default_generation_settings : {};
@@ -301,6 +330,7 @@ async function llamaCppModels(
       maxTokens: maxTokensFor(contextWindow, config),
       reasoning: templateThinks(propsRec) || reasoningHeuristic(alias),
       vision: propsVision,
+      ...slotInfoFromProps(propsRec),
     }];
   }
 
@@ -308,6 +338,7 @@ async function llamaCppModels(
     let probed: number | null = null;
     let thinks = !isRouter && templateThinks(propsRec);
     let source: ContextSource = "server";
+    let slots: SlotInfo = isRouter ? {} : slotInfoFromProps(propsRec);
 
     // 1. Router mode, model currently loaded: its own /props is the ground truth.
     //    (Never ask for an unloaded model: that would make the router load it.)
@@ -319,15 +350,28 @@ async function llamaCppModels(
       );
       probed = nCtxFromProps(loaded);
       thinks = templateThinks(loaded);
+      slots = slotInfoFromProps(loaded);
     }
     // 2. Single-model server: /props n_ctx.
     if (!probed && slotCtx) probed = slotCtx;
     //    Running context advertised on the model entry itself (loaded models).
     if (!probed) probed = positiveInt(e.meta?.n_ctx);
     // 3. Router mode, not loaded yet: the ctx it will be launched with.
+    const launch = parseLlamaLaunchSettings(e.status?.args, e.status?.preset);
     if (!probed) {
-      probed = effectiveLlamaContext(parseLlamaLaunchSettings(e.status?.args, e.status?.preset));
+      probed = effectiveLlamaContext(launch);
       if (probed) source = "launch-args";
+    }
+    // Router mode: the launch args say for certain whether the slots share one pool (`/props` alone does not).
+    if (isRouter) {
+      const fromArgs = slotInfoFromLaunch(launch, hasLaunchInfo(e.status));
+      if (typeof fromArgs.sharedKv === "boolean") {
+        // certain; a loaded model's own /props still knows the real slot count when the args do not
+        const parallelSlots = fromArgs.parallelSlots ?? slots.parallelSlots;
+        slots = { ...(parallelSlots ? { parallelSlots } : {}), sharedKv: fromArgs.sharedKv };
+      } else if (slots.parallelSlots === undefined) {
+        slots = fromArgs;
+      }
     }
     // 4. Last resort: the model's training context. An upper bound, not a promise.
     if (!probed) {
@@ -343,6 +387,7 @@ async function llamaCppModels(
       maxTokens: maxTokensFor(contextWindow, config),
       reasoning: thinks || reasoningHeuristic(e.id),
       vision: acceptsImages(e.architecture?.input_modalities) || propsVision,
+      ...slots,
     };
   }));
 }

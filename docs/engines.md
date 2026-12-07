@@ -26,6 +26,8 @@ The fingerprint then decides: LM Studio native list, `/props`, Ollama `/api/tags
 | llama-swap | `/v1/models` entry if advertised, else the default |
 | Jan, MLX-LM, KoboldCpp, text-generation-webui, Xinference, LiteLLM, GPT4All, TGI, TabbyAPI, Aphrodite, generic | `/v1/models` entry if advertised, else `PI_LOCAL_SERVER_DEFAULT_CTX` (marked `estimated`, overridable) |
 
+For llama.cpp and Strata the number of parallel slots (`/props` `total_slots`, or `-np` in router mode) and, in router mode, whether they share one KV pool (`--kv-unified`) are read as well; see [Parallel slots that share one KV cache](configuration.md#parallel-slots-that-share-one-kv-cache).
+
 Image input is enabled for models the server advertises as vision-capable (llama.cpp `architecture.input_modalities` or `/props` modalities).
 
 ## Default ports

@@ -17,10 +17,12 @@ Nothing here is required: discovery works without any setting. Use these only to
 | `PI_LOCAL_SERVER_DISABLE` | none | Comma list of engine types to skip, e.g. `ollama,jan`. |
 | `PI_LOCAL_SERVER_NO_LAN` | none | Set to `1` to skip LAN / ARP / subnet sweep. |
 | `PI_LOCAL_SERVER_NO_TAILSCALE` | none | Set to `1` to skip Tailscale. |
+| `PI_LOCAL_SERVER_PARALLEL_HEADROOM` | `0.25` | Share of the context window kept free for requests running in parallel when several slots may share one KV pool (see below). `0` turns it off; the maximum is `0.9`. |
+| `PI_LOCAL_SERVER_COMPACTION` | `auto` | OpenCode 1.x only: `auto` lets the plugin turn off background compaction when parallel slots share a KV pool and you did not set it; `off` never touches it. |
 
 ## OpenCode plugin options
 
-The OpenCode plugin takes the same settings as plugin options (`hosts`, `apiKeys`, `contextOverrides`, `disable`, `lan`, `tailscale`). See [opencode/README.md](../opencode/README.md).
+The OpenCode plugin takes the same settings as plugin options (`hosts`, `apiKeys`, `contextOverrides`, `disable`, `lan`, `tailscale`, `parallelHeadroom`, `compaction`). See [opencode/README.md](../opencode/README.md).
 
 ## How a context window is chosen
 
@@ -37,6 +39,34 @@ Each model records where its context came from:
 | `estimated` | no | Nothing advertised; the default or your override is used |
 
 `/local-server status` shows how many models in each provider are not verified.
+
+## Parallel slots that share one KV cache
+
+A llama.cpp server started with several slots and `--kv-unified` (for example `-c 524288 -np 4 --kv-unified`) does not give every slot 524,288 tokens: the slots share **one pool** of 524,288. `/props` reports `n_ctx = 524288` and `total_slots = 4` either way, so the window the server advertises is the size of the pool, not what one request can count on when others run at the same time. That happens easily: an agent's compaction summary runs in parallel with the main request, and sub-agents and title generation add more. When the pool is full, llama.cpp fails both requests (`failed to find free space in the KV cache`) and the agent retries the same pair.
+
+So for a model that reports more than one slot, unless the launch arguments show the slots are separate, the tools plan with only part of the window:
+
+- the model's `contextWindow` stays what the server reports, and is what a single request may still use;
+- the part one request is *planned* to fill is `contextWindow × (1 − PI_LOCAL_SERVER_PARALLEL_HEADROOM)`, 75 % by default (524,288 → 393,216), which is where compaction starts;
+- OpenCode 2.x gets it as `limit.input`, OpenCode 1.x (which has no such field) as a lower `limit.context`, Pi as the model's `contextWindow`. `maxTokens` / `limit.output` never exceed it.
+
+How it is decided, from what the server says (nothing is hardcoded):
+
+| Server | Slots | Shared pool |
+|---|---|---|
+| llama.cpp / Strata, single model | `/props` `total_slots` | not reported by `/props`: treated as *possibly shared* when there is more than one slot |
+| llama.cpp router mode | launch args / preset (`-np`), or the loaded model's own `/props` | known: `--kv-unified` is shared; `-np N` without it is separate (the window is already `ctx / N`, as before) |
+| other engines | not reported | no change |
+
+A single slot, or slots known to be separate, are never affected. If your server really has separate slots but does not say so, set `PI_LOCAL_SERVER_PARALLEL_HEADROOM=0` to use the whole window.
+
+### Background compaction (OpenCode)
+
+OpenCode summarises in the background by default, which means the summary request runs next to the main request. On a shared pool that is the situation that overflows it. On OpenCode **1.x** the plugin therefore sets `compaction.background` to `false` when it finds such a server, unless you already set it (it never changes your value; `PI_LOCAL_SERVER_COMPACTION=off` disables this). On OpenCode **2.x** a plugin cannot change the global config: add it yourself if your server shares a pool:
+
+```jsonc
+{ "compaction": { "background": false } }
+```
 
 ## Cache
 

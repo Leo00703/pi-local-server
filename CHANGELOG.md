@@ -6,6 +6,13 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 
 ## [Unreleased]
 
+### Fixed
+- A llama.cpp server whose parallel slots share one KV cache (`-np 4 --kv-unified`) is no longer treated as if every request could use the whole window. The compaction summary running next to the main request could overflow the pool, both requests failed and the agent retried the same pair. Models with several slots (unless the launch args show separate slots) now plan with `parallelHeadroom` (default 25 %) less: OpenCode 2.x gets `limit.input`, OpenCode 1.x a lower `limit.context`, Pi a lower `contextWindow`. `PI_LOCAL_SERVER_PARALLEL_HEADROOM=0` restores the old behaviour.
+
+### Added
+- Models report `parallelSlots` and `sharedKv` (from `/props` `total_slots`, and from launch args in router mode). They take part in what triggers a provider reload, and the cache format was bumped (old caches are rebuilt on the next scan).
+- OpenCode 1.x: `compaction.background` is set to `false` when a server with a shared KV pool is found and you did not set it (`PI_LOCAL_SERVER_COMPACTION=off` to disable).
+
 ## pi-local-server
 
 ### [0.2.2] - 2026-12-03

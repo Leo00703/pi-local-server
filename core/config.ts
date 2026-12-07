@@ -98,6 +98,33 @@ export interface DiscoveredModel {
   reasoning: boolean;
   /** Model accepts image input (advertised by the server). */
   vision?: boolean;
+  /** How many requests the server runs at once (llama.cpp `total_slots` / `-np`), when it says so. */
+  parallelSlots?: number;
+  /**
+   * Whether those slots draw on one shared KV pool (llama.cpp `--kv-unified`), so `contextWindow` is
+   * the size of the whole pool and not per slot. `false`: each slot has its own (known from launch
+   * args). `null`: not determinable (llama.cpp `/props` does not say). Absent: single slot / unknown engine.
+   */
+  sharedKv?: boolean | null;
+}
+
+/** True when concurrent requests may have to fit in the same `contextWindow` (see [inputLimitFor]). */
+export function sharesKvPool(m: Pick<DiscoveredModel, "parallelSlots" | "sharedKv">): boolean {
+  return (m.parallelSlots ?? 1) > 1 && m.sharedKv !== false;
+}
+
+/**
+ * The part of the window a single request is allowed to fill, so that requests running in parallel
+ * (the compaction summary, sub-agents, title generation) still find room in a shared KV pool.
+ * `undefined` = no limit beyond the window itself (single slot, separate KV per slot, headroom 0).
+ */
+export function inputLimitFor(
+  m: Pick<DiscoveredModel, "contextWindow" | "parallelSlots" | "sharedKv">,
+  config: Pick<LocalServerConfig, "parallelHeadroom">,
+): number | undefined {
+  if (!sharesKvPool(m) || !(config.parallelHeadroom > 0)) return undefined;
+  const input = Math.floor(m.contextWindow * (1 - config.parallelHeadroom));
+  return input >= 1 && input < m.contextWindow ? input : undefined;
 }
 
 export interface LocalServerConfig {
@@ -112,6 +139,10 @@ export interface LocalServerConfig {
   contextOverrides: Record<string, number>;
   enableLanScan: boolean;
   enableTailscale: boolean;
+  /** Fraction of a shared KV pool kept free for requests running in parallel (0 = off). */
+  parallelHeadroom: number;
+  /** `auto`: let adapters turn off background compaction when parallel requests share a pool. `off`: never. */
+  compaction: "auto" | "off";
 }
 
 function parseListEnv(value: string | undefined): string[] {
@@ -156,6 +187,8 @@ export interface ConfigOverrides {
   defaultMaxTokens?: number;
   lan?: boolean;
   tailscale?: boolean;
+  parallelHeadroom?: number;
+  compaction?: "auto" | "off";
 }
 
 export function loadConfig(
@@ -174,7 +207,18 @@ export function loadConfig(
     defaultMaxTokens: overrides.defaultMaxTokens ?? base.defaultMaxTokens,
     enableLanScan: overrides.lan ?? base.enableLanScan,
     enableTailscale: overrides.tailscale ?? base.enableTailscale,
+    parallelHeadroom: overrides.parallelHeadroom !== undefined ? clampHeadroom(overrides.parallelHeadroom) : base.parallelHeadroom,
+    compaction: overrides.compaction ?? base.compaction,
   };
+}
+
+export const DEFAULT_PARALLEL_HEADROOM = 0.25;
+
+/** A fraction in [0, 0.9]; anything unusable falls back to the default. */
+export function clampHeadroom(value: unknown): number {
+  const n = typeof value === "string" ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isFinite(n)) return DEFAULT_PARALLEL_HEADROOM;
+  return Math.min(0.9, Math.max(0, n));
 }
 
 function loadEnvConfig(env: NodeJS.ProcessEnv): LocalServerConfig {
@@ -192,6 +236,11 @@ function loadEnvConfig(env: NodeJS.ProcessEnv): LocalServerConfig {
     contextOverrides: parseContextOverridesEnv(env.PI_LOCAL_SERVER_CTX_OVERRIDES),
     enableLanScan: (env.PI_LOCAL_SERVER_NO_LAN ?? "") !== "1",
     enableTailscale: (env.PI_LOCAL_SERVER_NO_TAILSCALE ?? "") !== "1",
+    parallelHeadroom:
+      env.PI_LOCAL_SERVER_PARALLEL_HEADROOM === undefined || env.PI_LOCAL_SERVER_PARALLEL_HEADROOM.trim() === ""
+        ? DEFAULT_PARALLEL_HEADROOM
+        : clampHeadroom(env.PI_LOCAL_SERVER_PARALLEL_HEADROOM),
+    compaction: (env.PI_LOCAL_SERVER_COMPACTION ?? "auto").trim().toLowerCase() === "off" ? "off" : "auto",
   };
 }
 
@@ -252,7 +301,7 @@ export function apiKeyFor(
  * Bump when the shape or meaning of cached models changes, so entries written
  * by older versions (wrong ctx / maxTokens) are discarded instead of restored.
  */
-export const CACHE_VERSION = 3;
+export const CACHE_VERSION = 4;
 
 export function cacheFilePath(): string {
   return join(getAgentDir(), "pi-local-server-cache.json");

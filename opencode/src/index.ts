@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Config, Plugin, PluginModule } from "@opencode-ai/plugin";
 import { loadCache, sameMachineKey, saveCache } from "../../core/cache.js";
-import { loadConfig, providerIdFor, type ConfigOverrides, type LocalServerConfig } from "../../core/config.js";
+import { loadConfig, providerIdFor, sharesKvPool, type ConfigOverrides, type LocalServerConfig } from "../../core/config.js";
 import { discoverModels, fingerprint } from "../../core/detectors.js";
 import { probeMany, type ExecFn } from "../../core/discovery.js";
 import { sameModels, scanAll, toCacheEntry, verifyKnown, type FoundServer } from "../../core/scan.js";
@@ -44,6 +44,8 @@ export function overridesFromOptions(options: Record<string, unknown> | undefine
   if (typeof o.defaultMaxTokens === "number") out.defaultMaxTokens = o.defaultMaxTokens;
   if (typeof o.lan === "boolean") out.lan = o.lan;
   if (typeof o.tailscale === "boolean") out.tailscale = o.tailscale;
+  if (typeof o.parallelHeadroom === "number" && Number.isFinite(o.parallelHeadroom)) out.parallelHeadroom = o.parallelHeadroom;
+  if (o.compaction === "auto" || o.compaction === "off") out.compaction = o.compaction;
   return out;
 }
 
@@ -146,6 +148,26 @@ export function applyToConfig(oc: Config, servers: FoundServer[], config: LocalS
   return added;
 }
 
+/**
+ * OpenCode summarises in the background by default: the summary request runs while the main one is
+ * still in flight. On a server whose parallel slots share one KV pool the two together can exceed the
+ * pool (both fail, and OpenCode retries the same pair). Turn it off, but only where the user did not
+ * decide, and only on servers we added. Returns true when the setting was written.
+ *
+ * `compaction.background` is in the current published OpenCode config schema (opencode.ai/config.json)
+ * and not in the 1.18 SDK types, hence the loose type. OpenCode 2.x plugins (`setup`) cannot change the global
+ * config: there the user sets `"compaction": { "background": false }` (see the README).
+ */
+export function applyCompaction(oc: Config, added: FoundServer[], config: Pick<LocalServerConfig, "compaction">): boolean {
+  if (config.compaction === "off") return false;
+  if (!added.some((f) => f.models.some(sharesKvPool))) return false;
+  const loose = oc as Config & { compaction?: { background?: boolean } };
+  const compaction = (loose.compaction ??= {});
+  if (compaction.background !== undefined) return false;
+  compaction.background = false;
+  return true;
+}
+
 const server: Plugin = async (input, options) => {
   const config = loadConfig(process.env, overridesFromOptions(options));
   const ours = new Map<string, FoundServer>();
@@ -161,9 +183,16 @@ const server: Plugin = async (input, options) => {
   return {
     config: async (oc) => {
       const servers = await discover(config, { log: (m) => log("info", m) });
+      const added: FoundServer[] = [];
       for (const id of applyToConfig(oc, servers, config)) {
         const found = servers.find((s) => s.providerId === id);
-        if (found) ours.set(id, found);
+        if (found) {
+          ours.set(id, found);
+          added.push(found);
+        }
+      }
+      if (applyCompaction(oc, added, config)) {
+        log("info", "background compaction turned off: parallel requests share one KV cache on a local server (set compaction.background yourself to change it)");
       }
     },
 

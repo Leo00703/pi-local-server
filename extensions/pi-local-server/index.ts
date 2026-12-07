@@ -27,6 +27,52 @@ interface ProviderRecord {
 /** Engines known to honour `stream_options.include_usage` (exact token accounting drives compaction). */
 const STREAM_USAGE_TYPES = new Set<ServerType>(["llamacpp", "lmstudio", "ollama", "vllm", "sglang"]);
 
+/** Pi's thinking levels above `off`, in order. */
+const PI_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type PiLevel = "off" | (typeof PI_LEVELS)[number];
+
+export interface PiThinkingFields {
+  reasoning: boolean;
+  thinkingLevelMap?: Partial<Record<PiLevel, string | null>>;
+  compat: {
+    supportsReasoningEffort: boolean;
+    thinkingFormat?: "openai" | "chat-template";
+    chatTemplateKwargs?: Record<string, { $var: "thinking.enabled" }>;
+  };
+}
+
+/**
+ * What `/thinking` offers for a model, from the controls its server publishes right now (see
+ * `thinkingFromProps`). Levels the server does not accept are hidden (`null`), so Pi never sends a
+ * value the chat template rejects; `xhigh` / `max` are only offered when the server has them.
+ * - Server lists its `reasoning_effort` levels: Pi's levels with the same name, `off` = `"none"`.
+ * - Server can only switch thinking on/off: `off` and one "on" level, via `chat_template_kwargs.enable_thinking`.
+ * - Nothing published: as before (no effort sent).
+ */
+export function piThinkingFields(m: DiscoveredModel): PiThinkingFields {
+  const t = m.thinking;
+  if (t) {
+    const named = PI_LEVELS.filter((l) => t.levels.includes(l));
+    if (named.length > 0) {
+      const map: Partial<Record<PiLevel, string | null>> = { off: t.off === "reasoning_effort" ? "none" : null };
+      for (const l of PI_LEVELS) map[l] = named.includes(l) ? l : null;
+      return { reasoning: true, thinkingLevelMap: map, compat: { supportsReasoningEffort: true, thinkingFormat: "openai" } };
+    }
+    if (t.off) {
+      return {
+        reasoning: true,
+        thinkingLevelMap: { minimal: null, low: null, high: null, xhigh: null, max: null },
+        compat: {
+          supportsReasoningEffort: false,
+          thinkingFormat: "chat-template",
+          chatTemplateKwargs: { enable_thinking: { $var: "thinking.enabled" } },
+        },
+      };
+    }
+  }
+  return { reasoning: m.reasoning, compat: { supportsReasoningEffort: false } };
+}
+
 /**
  * Pi plans compaction against `contextWindow`. Where parallel requests share one KV pool (a llama.cpp
  * server with several slots and `--kv-unified`) that is lowered to what one request may fill, so a
@@ -35,10 +81,12 @@ const STREAM_USAGE_TYPES = new Set<ServerType>(["llamacpp", "lmstudio", "ollama"
 function toProviderModels(models: DiscoveredModel[], type: ServerType, config: Pick<LocalServerConfig, "parallelHeadroom">) {
   return models.map((m) => {
     const contextWindow = inputLimitFor(m, config) ?? m.contextWindow;
+    const thinking = piThinkingFields(m);
     return {
       id: m.id,
       name: m.name ?? m.id,
-      reasoning: m.reasoning,
+      reasoning: thinking.reasoning,
+      ...(thinking.thinkingLevelMap ? { thinkingLevelMap: thinking.thinkingLevelMap } : {}),
       input: (m.vision ? ["text", "image"] : ["text"]) as ("text" | "image")[],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow,
@@ -46,7 +94,7 @@ function toProviderModels(models: DiscoveredModel[], type: ServerType, config: P
       compat: {
         supportsStore: false,
         supportsDeveloperRole: false,
-        supportsReasoningEffort: false,
+        ...thinking.compat,
         maxTokensField: "max_tokens" as const,
         ...(STREAM_USAGE_TYPES.has(type) ? { supportsUsageInStreaming: true } : {}),
       },

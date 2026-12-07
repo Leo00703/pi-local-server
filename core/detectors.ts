@@ -1,5 +1,5 @@
 import type { LiveOrigin } from "./discovery.js";
-import type { ContextSource, DiscoveredModel, LocalServerConfig, ServerType } from "./config.js";
+import type { ContextSource, DiscoveredModel, LocalServerConfig, ServerType, ThinkingControl } from "./config.js";
 
 async function fetchJsonTimeout(
   url: string,
@@ -275,6 +275,10 @@ function slotInfoFromProps(props: unknown): SlotInfo {
   return slots ? { parallelSlots: slots, sharedKv: slots > 1 ? null : false } : {};
 }
 
+function withThinking(thinking: ThinkingControl | undefined): { thinking?: ThinkingControl } {
+  return thinking ? { thinking } : {};
+}
+
 function nCtxFromProps(props: unknown): number | null {
   if (!isRecord(props)) return null;
   const dgs = isRecord(props.default_generation_settings) ? props.default_generation_settings : {};
@@ -291,6 +295,30 @@ interface LlamaModelEntry extends OpenAIModelEntry {
 /** llama.cpp / Strata expose the chat template; `enable_thinking` in it marks a thinking-capable model. */
 function templateThinks(props: unknown): boolean {
   return isRecord(props) && typeof props.chat_template === "string" && props.chat_template.includes("enable_thinking");
+}
+
+function stringList(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+}
+
+/**
+ * Per-request thinking controls from a llama.cpp `/props` (`chat_template_caps`): the `reasoning_effort`
+ * levels the template renders distinctly (lowest to highest) minus the ones it rejects, and whether thinking
+ * can be switched off (`reasoning_effort: "none"`, or the template's own `enable_thinking`).
+ */
+export function thinkingFromProps(props: unknown): ThinkingControl | undefined {
+  if (!isRecord(props)) return undefined;
+  const caps = isRecord(props.chat_template_caps) ? props.chat_template_caps : {};
+  const rejected = stringList(caps.reasoning_effort_rejected);
+  const levels = [...new Set(stringList(caps.reasoning_effort_levels))].filter((l) => l !== "none" && !rejected.includes(l));
+  const off: ThinkingControl["off"] =
+    caps.supports_reasoning_effort === true && !rejected.includes("none")
+      ? "reasoning_effort"
+      : templateThinks(props)
+        ? "enable_thinking"
+        : undefined;
+  if (!off && levels.length === 0) return undefined;
+  return { ...(off ? { off } : {}), levels };
 }
 
 function acceptsImages(modalities: unknown): boolean {
@@ -328,9 +356,10 @@ async function llamaCppModels(
       contextWindow,
       contextSource,
       maxTokens: maxTokensFor(contextWindow, config),
-      reasoning: templateThinks(propsRec) || reasoningHeuristic(alias),
+      reasoning: templateThinks(propsRec) || !!thinkingFromProps(propsRec) || reasoningHeuristic(alias),
       vision: propsVision,
       ...slotInfoFromProps(propsRec),
+      ...withThinking(thinkingFromProps(propsRec)),
     }];
   }
 
@@ -339,6 +368,8 @@ async function llamaCppModels(
     let thinks = !isRouter && templateThinks(propsRec);
     let source: ContextSource = "server";
     let slots: SlotInfo = isRouter ? {} : slotInfoFromProps(propsRec);
+    // Router mode: only a loaded model's own /props has its template caps (never load one to find out).
+    let thinking = isRouter ? undefined : thinkingFromProps(propsRec);
 
     // 1. Router mode, model currently loaded: its own /props is the ground truth.
     //    (Never ask for an unloaded model: that would make the router load it.)
@@ -351,6 +382,7 @@ async function llamaCppModels(
       probed = nCtxFromProps(loaded);
       thinks = templateThinks(loaded);
       slots = slotInfoFromProps(loaded);
+      thinking = thinkingFromProps(loaded);
     }
     // 2. Single-model server: /props n_ctx.
     if (!probed && slotCtx) probed = slotCtx;
@@ -385,9 +417,10 @@ async function llamaCppModels(
       contextWindow,
       contextSource,
       maxTokens: maxTokensFor(contextWindow, config),
-      reasoning: thinks || reasoningHeuristic(e.id),
+      reasoning: thinks || !!thinking || reasoningHeuristic(e.id),
       vision: acceptsImages(e.architecture?.input_modalities) || propsVision,
       ...slots,
+      ...withThinking(thinking),
     };
   }));
 }

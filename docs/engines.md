@@ -28,6 +28,8 @@ The fingerprint then decides: LM Studio native list, `/props`, Ollama `/api/tags
 
 For llama.cpp and Strata the number of parallel slots (`/props` `total_slots`, or `-np` in router mode) and, in router mode, whether they share one KV pool (`--kv-unified`) are read as well; see [Parallel slots that share one KV cache](configuration.md#parallel-slots-that-share-one-kv-cache).
 
+**Thinking controls** (llama.cpp and compatible servers): `/props` `chat_template_caps` lists the `reasoning_effort` levels the chat template renders distinctly (`reasoning_effort_levels`, lowest to highest) and the ones it rejects (`reasoning_effort_rejected`). With `supports_reasoning_effort`, thinking can be switched off per request with `reasoning_effort: "none"`; an older server whose template has `enable_thinking` is switched off with `chat_template_kwargs`. In router mode this is read from a loaded model's own `/props` only. OpenCode shows them as variants (`none`, then each level). Pi's `/thinking` offers the levels with the same names (`off` = `none`) and hides the others; when a server can only switch thinking on and off, Pi offers `off` and `medium` and sends `chat_template_kwargs.enable_thinking`. They are re-read whenever the model is (before each turn in Pi, every minute in OpenCode 2.x, at startup in OpenCode 1.x), so they follow the model that is loaded now.
+
 Image input is enabled for models the server advertises as vision-capable (llama.cpp `architecture.input_modalities` or `/props` modalities).
 
 ## Default ports

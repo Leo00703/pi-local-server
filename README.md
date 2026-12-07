@@ -40,7 +40,7 @@ Restart, start your server, open the model list. That is all: no hosts, ports or
 - **Zero configuration.** Finds servers on this machine, on your LAN (ARP table) and on every online Tailscale peer. One provider per machine, even when it is reachable at two addresses.
 - **The context window the server actually runs with**, never a hardcoded guess, and re-read before the agent uses the model. If the server was restarted with a different size, the model is updated and you are told (`m context window 8192 → 4096`).
 - **Honest about what it knows.** Every model records where its context came from. Values the server did not state are marked as *not verified* instead of being presented as fact.
-- **Right capabilities.** Vision input and reasoning are picked up from what the server advertises; `maxTokens` is always kept below the window.
+- **Right capabilities.** Vision input, reasoning and the thinking levels a model accepts (`/thinking` in Pi, variants in OpenCode) are picked up from what the server advertises; `maxTokens` is always kept below the window.
 - **Safe by default.** Only private addresses are probed, API keys only go where you configured them, redirects are never followed. See [docs/security.md](docs/security.md).
 - **Cross-platform.** macOS, Windows and Linux, tested in CI on all three.
 

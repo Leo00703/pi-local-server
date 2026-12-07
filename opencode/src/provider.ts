@@ -1,4 +1,4 @@
-import { apiKeyFor, providerNameFor, type DiscoveredModel, type LocalServerConfig } from "../../core/config.js";
+import { apiKeyFor, inputLimitFor, providerNameFor, type DiscoveredModel, type LocalServerConfig } from "../../core/config.js";
 import type { FoundServer } from "../../core/scan.js";
 
 /** The slice of OpenCode's `provider` config entry this plugin writes (see @opencode-ai/sdk `Config`). */
@@ -20,7 +20,13 @@ export interface OpenCodeModel {
   cost: { input: number; output: number };
 }
 
-export function toOpenCodeModel(m: DiscoveredModel): OpenCodeModel {
+/**
+ * OpenCode 1.x: the published 1.x config types only know `limit.{context,output}`. Where requests share
+ * one KV pool the window OpenCode plans with is lowered to what one request may fill, so it compacts
+ * early enough for a parallel request (the compaction summary, a sub-agent) to still find room.
+ */
+export function toOpenCodeModel(m: DiscoveredModel, config: Pick<LocalServerConfig, "parallelHeadroom">): OpenCodeModel {
+  const context = inputLimitFor(m, config) ?? m.contextWindow;
   return {
     name: m.name ?? m.id,
     // Local agents are used for coding: expose tools. Servers that can't do tool calls fail loudly.
@@ -28,7 +34,7 @@ export function toOpenCodeModel(m: DiscoveredModel): OpenCodeModel {
     reasoning: m.reasoning,
     attachment: !!m.vision,
     temperature: true,
-    limit: { context: m.contextWindow, output: m.maxTokens },
+    limit: { context, output: Math.min(m.maxTokens, context) },
     modalities: { input: m.vision ? ["text", "image"] : ["text"], output: ["text"] },
     cost: { input: 0, output: 0 },
   };
@@ -45,7 +51,7 @@ export function toOpenCodeProvider(found: FoundServer, config: LocalServerConfig
       // Local prefill of a long prompt can take minutes: don't let the default 5 min timeout cut it.
       timeout: false,
     },
-    models: Object.fromEntries(models.map((m) => [m.id, toOpenCodeModel(m)])),
+    models: Object.fromEntries(models.map((m) => [m.id, toOpenCodeModel(m, config)])),
   };
 }
 
@@ -66,7 +72,8 @@ export interface V2ModelInfo {
   cost: never[];
   status: "active";
   enabled: boolean;
-  limit: { context: number; output: number };
+  /** `input`: how much of `context` one request may fill (OpenCode compacts against it). */
+  limit: { context: number; input?: number; output: number };
 }
 
 export interface V2ProviderInfo {
@@ -80,6 +87,17 @@ export interface V2ProviderInfo {
 export interface V2ProviderEntry {
   info: V2ProviderInfo;
   models: V2ModelInfo[];
+}
+
+/**
+ * OpenCode 2.x has `limit.input`: compaction runs against it while a single request can still use the
+ * whole `context`. Set only where parallel requests share one KV pool (see [inputLimitFor]).
+ */
+export function v2Limit(m: DiscoveredModel, config: Pick<LocalServerConfig, "parallelHeadroom">): V2ModelInfo["limit"] {
+  const input = inputLimitFor(m, config);
+  return input === undefined
+    ? { context: m.contextWindow, output: m.maxTokens }
+    : { context: m.contextWindow, input, output: Math.min(m.maxTokens, input) };
 }
 
 export function toV2Entry(found: FoundServer, config: LocalServerConfig): V2ProviderEntry {
@@ -114,7 +132,7 @@ export function toV2Entry(found: FoundServer, config: LocalServerConfig): V2Prov
       cost: [],
       status: "active",
       enabled: true,
-      limit: { context: m.contextWindow, output: m.maxTokens },
+      limit: v2Limit(m, config),
     })),
   };
 }

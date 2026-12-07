@@ -2,7 +2,7 @@
 //   npm run live-check
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { loadConfig } from "../core/config.js";
+import { inputLimitFor, loadConfig } from "../core/config.js";
 import { tailscaleCliCandidates, type ExecFn } from "../core/discovery.js";
 import { scanAll } from "../core/scan.js";
 
@@ -37,9 +37,14 @@ for (const { server, models } of found.values()) {
   const name = server.hostName ? ` "${server.hostName}"` : "";
   console.log(`- ${server.label}${name} :${server.port} [${server.source}] ${models.length} model(s)`);
   for (const m of models.slice(0, 5)) {
-    const input = m.vision ? "text+image" : "text";
+    const modality = m.vision ? "text+image" : "text";
+    // What the plugins declare: context = the window, input = what one request is planned to fill
+    // (only set where parallel requests may share one KV pool), output = the output budget.
+    const planned = inputLimitFor(m, config);
+    const slots = m.parallelSlots ? ` slots=${m.parallelSlots}${m.sharedKv === true ? " shared-kv" : m.sharedKv === null && m.parallelSlots > 1 ? " kv=?" : ""}` : "";
     console.log(
-      `    ${m.id.slice(0, 48).padEnd(48)} ctx=${String(m.contextWindow).padStart(7)} (${m.contextSource}) max=${m.maxTokens} ${input}${m.reasoning ? " reasoning" : ""}`,
+      `    ${m.id.slice(0, 48).padEnd(48)} ctx=${String(m.contextWindow).padStart(7)} (${m.contextSource})` +
+        `${planned ? ` input=${planned}` : ""} output=${planned ? Math.min(m.maxTokens, planned) : m.maxTokens}${slots} ${modality}${m.reasoning ? " reasoning" : ""}`,
     );
   }
   if (models.length > 5) console.log(`    ... ${models.length - 5} more`);

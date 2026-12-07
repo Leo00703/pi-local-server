@@ -34,6 +34,7 @@ Alternatively (and this is the simplest, it needs no config edit), copy the buil
 - **One provider per machine.** A machine reachable over both LAN and Tailscale is registered once, by its tailnet address.
 - **Safe by default.** Only private addresses are probed, redirects are never followed, and a real API key is only sent to a `host:port` you gave it for.
 - **If the server is restarted with a smaller context while OpenCode is running**: on 2.x the limits are refreshed within a minute; on 1.x requests are limited to what fits and a warning is logged, restart OpenCode to refresh the limits.
+- **Parallel slots on one KV cache are respected.** A llama.cpp server started with `-np 4 --kv-unified` shares a single pool between its slots, so a compaction summary running next to the main request can overflow it (both fail and OpenCode retries). For such models `limit.input` is 75 % of the window on 2.x (the whole window stays available to one request); 1.x, which has no `limit.input`, gets the lower value as `limit.context`. Change the share with `parallelHeadroom` (`0` = off). On 1.x the plugin also sets `compaction.background: false` unless you set it; on 2.x add `"compaction": { "background": false }` to your config yourself. Details: [docs/configuration.md](https://github.com/Leo00703/pi-local-server/blob/main/docs/configuration.md#parallel-slots-that-share-one-kv-cache).
 - It never replaces a provider you defined yourself, or one listed in `disabled_providers`.
 
 ## Options
@@ -47,7 +48,9 @@ Alternatively (and this is the simplest, it needs no config edit), copy the buil
       "contextOverrides": { "my-model": 32768 },  // force a context for a model id
       "disable": ["ollama"],                     // skip engine types
       "lan": true,                               // LAN (ARP) scan
-      "tailscale": true                          // Tailscale peers
+      "tailscale": true,                         // Tailscale peers
+      "parallelHeadroom": 0.25,                  // share of a shared KV pool kept free for parallel requests (0 = off)
+      "compaction": "auto"                       // 1.x: "off" = never touch compaction.background
     }]
   ]
 }

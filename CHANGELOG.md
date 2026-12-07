@@ -6,15 +6,17 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 
 ## [Unreleased]
 
-### Fixed
+## pi-local-server
+
+### [0.2.3] - 2026-12-07
+
+#### Fixed
 - A llama.cpp server whose parallel slots share one KV cache (`-np 4 --kv-unified`) is no longer treated as if every request could use the whole window. The compaction summary running next to the main request could overflow the pool, both requests failed and the agent retried the same pair. Models with several slots (unless the launch args show separate slots) now plan with `parallelHeadroom` (default 25 %) less: OpenCode 2.x gets `limit.input`, OpenCode 1.x a lower `limit.context`, Pi a lower `contextWindow`. `PI_LOCAL_SERVER_PARALLEL_HEADROOM=0` restores the old behaviour.
 
-### Added
+#### Added
 - Choose the thinking level of a local model, from what its server accepts right now. For llama.cpp-based servers the levels come from `/props` `chat_template_caps` (`reasoning_effort_levels` minus `reasoning_effort_rejected`, and whether thinking can be switched off); they are re-read with the model, so a server restarted with another model offers that model's levels. OpenCode: variants `none`, then each level (2.x as request body fields, 1.x as the AI SDK `reasoningEffort` option). Pi: `/thinking` offers the same-named levels (`off` sends `reasoning_effort: "none"`), hides the rest, and Pi's own clamping picks the nearest accepted level; a server that can only switch thinking on and off gets `off` and one "on" level through `chat_template_kwargs.enable_thinking`.
 - Models report `parallelSlots` and `sharedKv` (from `/props` `total_slots`, and from launch args in router mode). They take part in what triggers a provider reload, and the cache format was bumped (old caches are rebuilt on the next scan).
 - OpenCode 1.x: `compaction.background` is set to `false` when a server with a shared KV pool is found and you did not set it (`PI_LOCAL_SERVER_COMPACTION=off` to disable).
-
-## pi-local-server
 
 ### [0.2.2] - 2026-12-03
 
@@ -57,6 +59,14 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 
 ## opencode-local-server
 
+### [opencode 0.1.3] - 2026-12-07
+
+#### Fixed
+- Same shared-KV handling as `pi-local-server` 0.2.3: `limit.input` (2.x) or a lower `limit.context` (1.x) where parallel slots share one KV cache, and `compaction.background: false` on 1.x unless you set it.
+
+#### Added
+- Thinking-level variants per model (`none`, then each level the server's chat template accepts), read from the server and refreshed with the model.
+
 ### [opencode 0.1.2] - 2026-12-03
 
 #### Fixed
@@ -72,11 +82,13 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 #### Added
 - First release: OpenCode plugin using the same discovery core. Works with OpenCode 1.x and 2.x (2.x refreshes every minute).
 
-[Unreleased]: https://github.com/Leo00703/pi-local-server/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/Leo00703/pi-local-server/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/Leo00703/pi-local-server/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Leo00703/pi-local-server/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Leo00703/pi-local-server/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Leo00703/pi-local-server/releases/tag/v0.2.0
 
+[opencode 0.1.3]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.3
 [opencode 0.1.2]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.2
 [opencode 0.1.1]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.1
 [opencode 0.1.0]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.0

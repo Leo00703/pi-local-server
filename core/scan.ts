@@ -243,11 +243,11 @@ export function toCacheEntry(f: FoundServer): CacheEntry {
   return { server: f.server, models: f.models, seenAt: f.seenAt ?? Date.now() };
 }
 
-/** Two model lists that matter the same to an agent: ids, context, output budget, vision, reasoning, parallel slots and whether they share a KV pool, thinking controls. */
+/** Two model lists that matter the same to an agent: ids, context, output budget, vision, video, reasoning, parallel slots and whether they share a KV pool, thinking controls. */
 export function sameModels(a: DiscoveredModel[], b: DiscoveredModel[]): boolean {
   if (a.length !== b.length) return false;
   const key = (m: DiscoveredModel) =>
-    `${m.id}|${m.contextWindow}|${m.maxTokens}|${m.vision ? 1 : 0}|${m.reasoning ? 1 : 0}|${m.parallelSlots ?? 0}|${m.sharedKv === undefined ? "u" : String(m.sharedKv)}|${m.thinking ? `${m.thinking.off ?? ""}:${m.thinking.levels.join(",")}` : ""}`;
+    `${m.id}|${m.contextWindow}|${m.maxTokens}|${m.vision ? 1 : 0}|${m.video ? 1 : 0}|${m.reasoning ? 1 : 0}|${m.parallelSlots ?? 0}|${m.sharedKv === undefined ? "u" : String(m.sharedKv)}|${m.thinking ? `${m.thinking.off ?? ""}:${m.thinking.levels.join(",")}` : ""}`;
   const left = new Set(a.map(key));
   return b.every((m) => left.has(key(m)));
 }

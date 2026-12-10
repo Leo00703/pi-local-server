@@ -321,6 +321,11 @@ export function thinkingFromProps(props: unknown): ThinkingControl | undefined {
   return { ...(off ? { off } : {}), levels };
 }
 
+/** `/props` `modalities.video: true`: the server decodes whole videos itself (Basalt does, when it found FFmpeg). */
+function readsVideo(props: unknown): boolean {
+  return isRecord(props) && isRecord(props.modalities) && props.modalities.video === true;
+}
+
 function acceptsImages(modalities: unknown): boolean {
   return Array.isArray(modalities) && modalities.includes("image");
 }
@@ -339,6 +344,7 @@ async function llamaCppModels(
   // In router mode /props describes the router itself (n_ctx 0), not any model.
   const slotCtx = isRouter ? null : nCtxFromProps(props);
   const propsVision = !isRouter && isRecord(propsRec.modalities) && propsRec.modalities.vision === true;
+  const propsVideo = !isRouter && readsVideo(propsRec);
 
   const named = entries.filter((e): e is LlamaModelEntry & { id: string } => !!e.id);
   if (named.length === 0) {
@@ -358,6 +364,7 @@ async function llamaCppModels(
       maxTokens: maxTokensFor(contextWindow, config),
       reasoning: templateThinks(propsRec) || !!thinkingFromProps(propsRec) || reasoningHeuristic(alias),
       vision: propsVision,
+      ...(propsVideo ? { video: true } : {}),
       ...slotInfoFromProps(propsRec),
       ...withThinking(thinkingFromProps(propsRec)),
     }];
@@ -370,6 +377,7 @@ async function llamaCppModels(
     let slots: SlotInfo = isRouter ? {} : slotInfoFromProps(propsRec);
     // Router mode: only a loaded model's own /props has its template caps (never load one to find out).
     let thinking = isRouter ? undefined : thinkingFromProps(propsRec);
+    let video = propsVideo;
 
     // 1. Router mode, model currently loaded: its own /props is the ground truth.
     //    (Never ask for an unloaded model: that would make the router load it.)
@@ -383,6 +391,7 @@ async function llamaCppModels(
       thinks = templateThinks(loaded);
       slots = slotInfoFromProps(loaded);
       thinking = thinkingFromProps(loaded);
+      video = readsVideo(loaded);
     }
     // 2. Single-model server: /props n_ctx.
     if (!probed && slotCtx) probed = slotCtx;
@@ -419,6 +428,7 @@ async function llamaCppModels(
       maxTokens: maxTokensFor(contextWindow, config),
       reasoning: thinks || !!thinking || reasoningHeuristic(e.id),
       vision: acceptsImages(e.architecture?.input_modalities) || propsVision,
+      ...(video ? { video: true } : {}),
       ...slots,
       ...withThinking(thinking),
     };

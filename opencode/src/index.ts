@@ -8,6 +8,17 @@ import { loadConfig, providerIdFor, sharesKvPool, type ConfigOverrides, type Loc
 import { discoverModels, fingerprint } from "../../core/detectors.js";
 import { probeMany, type ExecFn } from "../../core/discovery.js";
 import { sameModels, scanAll, toCacheEntry, verifyKnown, type FoundServer } from "../../core/scan.js";
+import {
+  MAX_VIDEOS,
+  runVideoTool,
+  SessionModels,
+  VIDEO_ARG_DESCRIPTIONS,
+  VIDEO_TOOL_DESCRIPTION,
+  VIDEO_TOOL_JSON_SCHEMA,
+  VIDEO_TOOL_NAME,
+  videoTargets,
+  type VideoToolArgs,
+} from "../../core/video.js";
 import { toOpenCodeProvider, toV2Entry, type V2ProviderEntry } from "./provider.js";
 
 const run = promisify(execFile);
@@ -168,10 +179,55 @@ export function applyCompaction(oc: Config, added: FoundServer[], config: Pick<L
   return true;
 }
 
+/**
+ * OpenCode 1.x `tool` map with `watch_video`. 1.x tools take zod schemas, which come from the host's own
+ * `@opencode-ai/plugin` at run time (the bundle keeps it external and the plugin has no runtime dependencies).
+ * Undefined when that package cannot be loaded: the plugin then works as before, without the tool.
+ */
+export async function v1VideoTool(
+  run: (args: VideoToolArgs, context: { sessionID: string; directory: string; abort: AbortSignal }) => Promise<string>,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const { tool } = await import("@opencode-ai/plugin");
+    const z = tool.schema;
+    return {
+      [VIDEO_TOOL_NAME]: tool({
+        description: VIDEO_TOOL_DESCRIPTION,
+        args: {
+          paths: z.array(z.string()).min(1).max(MAX_VIDEOS).describe(VIDEO_ARG_DESCRIPTIONS.paths),
+          question: z.string().describe(VIDEO_ARG_DESCRIPTIONS.question),
+          fps: z.number().positive().optional().describe(VIDEO_ARG_DESCRIPTIONS.fps),
+          max_frames: z.number().int().min(1).optional().describe(VIDEO_ARG_DESCRIPTIONS.max_frames),
+        },
+        execute: (args, context) => run(args as VideoToolArgs, context),
+      }),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 const server: Plugin = async (input, options) => {
   const config = loadConfig(process.env, overridesFromOptions(options));
   const ours = new Map<string, FoundServer>();
   const lastChecked = new Map<string, number>();
+  const sessions = new SessionModels();
+
+  // 1.x reads the tool map once, now, before discovery runs (in the config hook): offer `watch_video` when a
+  // server seen before takes video. Each call then uses the servers found at this start.
+  const remembered = await loadCache(cacheFilePath());
+  const videoTool = videoTargets(remembered.map((e) => ({ ...e, providerId: providerIdFor(e.server) }))).length > 0
+    ? await v1VideoTool((args, context) =>
+        runVideoTool({
+          servers: ours.values(),
+          current: sessions.get(context.sessionID),
+          args,
+          baseDir: context.directory,
+          config,
+          signal: context.abort,
+        }),
+      )
+    : undefined;
 
   const log = (level: "info" | "warn", message: string) => {
     if (process.env.OPENCODE_LOCAL_SERVER_DEBUG) console.error(`[opencode-local-server] ${level}: ${message}`);
@@ -181,6 +237,7 @@ const server: Plugin = async (input, options) => {
   };
 
   return {
+    ...(videoTool ? { tool: videoTool as NonNullable<Awaited<ReturnType<Plugin>>["tool"]> } : {}),
     config: async (oc) => {
       const servers = await discover(config, { log: (m) => log("info", m) });
       const added: FoundServer[] = [];
@@ -200,6 +257,7 @@ const server: Plugin = async (input, options) => {
     // restarted with a smaller context since, keep the request from asking for more output than
     // fits and say so, instead of letting the server truncate or fail silently.
     "chat.params": async (hook, output) => {
+      sessions.set(hook.sessionID, hook.model.providerID, hook.model.id);
       const known = ours.get(hook.model.providerID);
       if (!known) return;
       const now = Date.now();
@@ -236,11 +294,44 @@ const server: Plugin = async (input, options) => {
 // ctx.provider.transform and refreshed with ctx.provider.reload(), so unlike 1.x the context
 // window follows a server that was restarted with another size while OpenCode keeps running.
 
+/** A 2.x tool declaration (`ctx.tool.transform` editor): JSON Schema input, execute returns `{ content }`. */
+export interface V2ToolDeclaration {
+  name: string;
+  description: string;
+  input: Record<string, unknown>;
+  options?: { codemode?: boolean };
+  execute(input: unknown, context: { sessionID?: string; signal?: AbortSignal }): Promise<{ content: string }>;
+}
+
 interface V2Context {
   options?: Record<string, unknown>;
   provider: {
     transform(callback: (editor: { add(entry: V2ProviderEntry): void }) => void): Promise<unknown>;
     reload(): Promise<void>;
+  };
+  // Optional: the plugin keeps working (without `watch_video`) on a 2.x build that lacks them.
+  tool?: {
+    transform(callback: (editor: { add(tool: V2ToolDeclaration): void }) => void): Promise<unknown>;
+  };
+  session?: {
+    hook(
+      name: "context",
+      callback: (event: { sessionID: string; model: { providerID: string; id: string } }) => void,
+    ): Promise<unknown>;
+  };
+  location?: { directory?: string };
+}
+
+/** The 2.x `watch_video` declaration, running on whatever `run` is given. */
+export function v2VideoTool(
+  run: (args: VideoToolArgs, context: { sessionID?: string; signal?: AbortSignal }) => Promise<string>,
+): V2ToolDeclaration {
+  return {
+    name: VIDEO_TOOL_NAME,
+    description: VIDEO_TOOL_DESCRIPTION,
+    input: VIDEO_TOOL_JSON_SCHEMA as unknown as Record<string, unknown>,
+    options: { codemode: false },
+    execute: async (input, context) => ({ content: await run(input as VideoToolArgs, context) }),
   };
 }
 
@@ -257,6 +348,31 @@ async function setup(ctx: V2Context): Promise<() => void> {
   await ctx.provider.transform((editor) => {
     for (const found of servers.values()) editor.add(toV2Entry(found, config));
   });
+
+  // `watch_video`: offered while a known server takes video; each call prefers the session's own model.
+  const sessions = new SessionModels();
+  try {
+    await ctx.session?.hook("context", (event) => sessions.set(event.sessionID, event.model?.providerID, event.model?.id));
+  } catch (error) {
+    debug(`session hook unavailable: ${String(error)}`);
+  }
+  try {
+    const watch = v2VideoTool((args, context) =>
+      runVideoTool({
+        servers: servers.values(),
+        current: sessions.get(context.sessionID),
+        args,
+        ...(ctx.location?.directory ? { baseDir: ctx.location.directory } : {}),
+        config,
+        ...(context.signal ? { signal: context.signal } : {}),
+      }),
+    );
+    await ctx.tool?.transform((editor) => {
+      if (videoTargets(servers.values()).length > 0) editor.add(watch);
+    });
+  } catch (error) {
+    debug(`tool registration unavailable: ${String(error)}`);
+  }
 
   let tick = 0;
   let busy = false;

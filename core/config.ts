@@ -98,6 +98,8 @@ export interface DiscoveredModel {
   reasoning: boolean;
   /** Model accepts image input (advertised by the server). */
   vision?: boolean;
+  /** Model takes whole videos as input (the server says so: `/props` `modalities.video`, e.g. Basalt with FFmpeg). */
+  video?: boolean;
   /** How many requests the server runs at once (llama.cpp `total_slots` / `-np`), when it says so. */
   parallelSlots?: number;
   /**

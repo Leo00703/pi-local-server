@@ -7,8 +7,7 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 ## [Unreleased]
 
 #### Added
-- **opencode-local-server:** a `watch_video` tool, so a video you attach or mention in OpenCode is watched as a whole video by a local model that takes video input (motion, order of events, timing), instead of the agent installing ffmpeg or OpenCV to pull out a few frames. The tool reads the file on your device and sends it as `video_url` parts to the session's own model when it takes video, otherwise to the nearest server that does (this machine, then Tailscale, then the LAN), and returns that model's answer and which model gave it. At most 4 files and 256 MiB per call; optional `fps` and `max_frames`. It is offered only while a known server takes video. OpenCode 2.x registers it with `ctx.tool.transform` as a direct tool (not only inside code mode); 1.x through the `tool` hook, with zod from the host's own `@opencode-ai/plugin` (without that package the plugin works as before, without the tool).
-- **Both packages:** models report `video` when their server's `/props` says `modalities.video: true` (Basalt does when it found FFmpeg). It takes part in what triggers a provider reload.
+- **pi-local-server:** models report `video` when their server's `/props` says `modalities.video: true` (not used by Pi yet; shipped in `opencode-local-server` 0.1.4).
 
 ## pi-local-server
 
@@ -63,6 +62,12 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 
 ## opencode-local-server
 
+### [opencode 0.1.4] - 2026-12-10
+
+#### Added
+- A `watch_video` tool, so a video you attach or mention in OpenCode is watched as a whole video by a local model that takes video input (motion, order of events, timing), instead of the agent installing ffmpeg or OpenCV to pull out a few frames. The tool reads the file on your device and sends it as `video_url` parts to the session's own model when it takes video, otherwise to the nearest server that does (this machine, then Tailscale, then the LAN), and returns that model's answer and which model gave it. At most 4 files and 256 MiB per call; optional `fps` and `max_frames`. It is offered only while a known server takes video. OpenCode 2.x registers it with `ctx.tool.transform` as a direct tool (not only inside code mode); 1.x through the `tool` hook, with zod from the host's own `@opencode-ai/plugin` (without that package the plugin works as before, without the tool).
+- Models report `video` when their server's `/props` says `modalities.video: true` (Basalt does when it found FFmpeg). It takes part in what triggers a provider reload.
+
 ### [opencode 0.1.3] - 2026-12-07
 
 #### Fixed
@@ -92,6 +97,7 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 [0.2.1]: https://github.com/Leo00703/pi-local-server/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Leo00703/pi-local-server/releases/tag/v0.2.0
 
+[opencode 0.1.4]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.4
 [opencode 0.1.3]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.3
 [opencode 0.1.2]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.2
 [opencode 0.1.1]: https://github.com/Leo00703/pi-local-server/releases/tag/opencode-v0.1.1

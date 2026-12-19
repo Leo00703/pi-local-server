@@ -7,6 +7,7 @@ Two packages are released from this repository: **`pi-local-server`** (tags `v*`
 ## [Unreleased]
 
 #### Added
+- **Both packages:** llama.cpp's new default port `9931` (llama.cpp [#30159](https://github.com/ggml-org/llama.cpp/pull/30159); `llama-server`, router mode and `llama serve`). It is probed on this machine, on LAN and Tailscale hosts and in the `/24` sweep, and a server there is recognised as llama.cpp. Ports `8080`–`8089` are still probed. `scripts/windows-check.ps1` lists `9931` and `8081`–`8089` too.
 - **pi-local-server:** models report `video` when their server's `/props` says `modalities.video: true` (not used by Pi yet; shipped in `opencode-local-server` 0.1.4).
 
 ## pi-local-server

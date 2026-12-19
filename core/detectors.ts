@@ -100,6 +100,7 @@ export function fingerprint(live: LiveOrigin): { type: ServerType; label: string
     case 1337:
       return { type: "jan", label: "Jan" };
     case 8080:
+    case 9931:
       return { type: "llamacpp", label: "llama.cpp" };
     case 8095:
       return { type: "strata", label: "Strata" };

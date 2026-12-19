@@ -34,8 +34,10 @@ export interface ServerDef {
 }
 
 export const SERVER_DEFS: ServerDef[] = [
-  // Several llama-server instances on one machine usually count up from 8080.
-  { type: "llamacpp", label: "llama.cpp", ports: [8080, 8081, 8082, 8083, 8084, 8085, 8086, 8087, 8088, 8089], priority: 1 },
+  // 9931 is llama-server's default since llama.cpp PR #30159 (also router mode and `llama serve`);
+  // 8080 was the default before and is still what the official Docker images use. Several
+  // llama-server instances on one machine usually count up from 8080.
+  { type: "llamacpp", label: "llama.cpp", ports: [9931, 8080, 8081, 8082, 8083, 8084, 8085, 8086, 8087, 8088, 8089], priority: 1 },
   { type: "lmstudio", label: "LM Studio", ports: [1234], priority: 2 },
   { type: "ollama", label: "Ollama", ports: [11434], priority: 3 },
   { type: "vllm", label: "vLLM", ports: [8000], priority: 4 },

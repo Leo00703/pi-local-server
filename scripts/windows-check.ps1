@@ -123,7 +123,7 @@ if (-not (Test-Path $Zip)) {
 }
 
 Section 'Local servers listening (port, bound address, process)'
-$ports = 8080, 8095, 1234, 11434, 8000, 30000, 1337, 5000, 5001, 4000, 9997
+$ports = 9931, 8080, 8081, 8082, 8083, 8084, 8085, 8086, 8087, 8088, 8089, 8095, 1234, 11434, 8000, 30000, 1337, 5000, 5001, 4000, 9997
 try {
   $listening = Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $ports -contains $_.LocalPort }
   if (-not $listening) { Log 'none of the usual ports is listening (is a server running?)' }

@@ -22,7 +22,8 @@ import {
 import { discoverModels, fingerprint } from "./detectors.js";
 import type { CacheEntry } from "./cache.js";
 
-const COMMON_FALLBACK_PORTS = [8080, 1234, 11434, 8000, 1337, 30000, 4000, 5000, 2242];
+/** Ports the last-resort /24 sweep probes (exported for tests). */
+export const COMMON_FALLBACK_PORTS = [8080, 9931, 1234, 11434, 8000, 1337, 30000, 4000, 5000, 2242];
 
 export interface FoundServer {
   providerId: string;

@@ -11,7 +11,7 @@ Every probe checks the *shape* of the answer, not just "HTTP 200 and some JSON".
 3. `GET /api/tags` (Ollama, on every port, so Ollama on a custom port is found).
 4. `GET /props` fallback (llama.cpp single-model with an empty `/v1/models`).
 
-The fingerprint then decides: LM Studio native list, `/props`, Ollama `/api/tags` with a `models` array, else `owned_by` (`sglang`, `llama-swap`, `tgi`, `tabby`, `aphrodite`), `max_model_len` (vLLM / SGLang), else the port. Shared ports such as `8080` are distinguished best-effort; behaviour is the same either way because all of them speak the OpenAI-compatible `/v1`.
+The fingerprint then decides: LM Studio native list, `/props`, Ollama `/api/tags` with a `models` array, else `owned_by` (`sglang`, `llama-swap`, `tgi`, `tabby`, `aphrodite`), `max_model_len` (vLLM / SGLang), else the port. Shared ports such as `8080` are distinguished best-effort (a server that answers `/props` is llama.cpp or Strata on any port, so a llama-server on `9931` or `8080` is recognised by its answers first, by its port only as a last resort); behaviour is the same either way because all of them speak the OpenAI-compatible `/v1`.
 
 ## Context windows
 
@@ -34,7 +34,7 @@ Image input is enabled for models the server advertises as vision-capable (llama
 
 ## Default ports
 
-llama.cpp `8080`–`8089` (one port per `llama-server` instance), Strata `8080` / `8095`, LM Studio `1234`, Ollama `11434`, vLLM `8000`, SGLang `30000` / `30010`, Jan `1337`, MLX-LM `8080`, Unsloth Desktop `1234` / `8000`, Atomic Chat `1234` / `8000`, llama-swap `8080`, LocalAI `8080`, llamafile `8080`, KoboldCpp `5001`, text-generation-webui `5000`, Xinference `9997`, LiteLLM proxy `4000`, GPT4All `48950`, HuggingFace TGI `8080`, TabbyAPI `5000`, Aphrodite `2242`.
+llama.cpp `9931` (the default of `llama-server` since llama.cpp [#30159](https://github.com/ggml-org/llama.cpp/pull/30159), October 2026; router mode and `llama serve` listen there too) and `8080`–`8089` (the previous default, still used by the official Docker images; one port per `llama-server` instance), Strata `8080` / `8095`, LM Studio `1234`, Ollama `11434`, vLLM `8000`, SGLang `30000` / `30010`, Jan `1337`, MLX-LM `8080`, Unsloth Desktop `1234` / `8000`, Atomic Chat `1234` / `8000`, llama-swap `8080`, LocalAI `8080`, llamafile `8080`, KoboldCpp `5001`, text-generation-webui `5000`, Xinference `9997`, LiteLLM proxy `4000`, GPT4All `48950`, HuggingFace TGI `8080`, TabbyAPI `5000`, Aphrodite `2242`.
 
 ## Making a server reachable
 
@@ -42,7 +42,7 @@ Discovery only finds what other devices can reach. Most engines listen on `127.0
 
 | Engine | What to do |
 |---|---|
-| llama.cpp | Start `llama-server` with `--host 0.0.0.0` |
+| llama.cpp | Start `llama-server` with `--host 0.0.0.0` (it listens on port `9931` unless you pass `--port`; `8080` on builds before October 2026) |
 | LM Studio | Developer tab → Server settings → enable *Serve on Local Network* |
 | Strata | Add `"--host" "0.0.0.0"` to the model's run script (the `serve\server.py` command), or `"host": "0.0.0.0"` in `strata-<model>.json` |
 | Ollama | Set `OLLAMA_HOST=0.0.0.0` |

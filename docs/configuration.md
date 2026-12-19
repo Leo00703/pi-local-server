@@ -82,5 +82,5 @@ Delete the file for a clean slate.
 ## Limits
 
 - Origins are always `http://`. Local LAN and Tailscale servers speak plain HTTP; HTTPS remotes are not supported.
-- The `/24` blind sweep only runs when the ARP table and the configured hosts found nothing, and only on common ports (`8080, 1234, 11434, 8000, 1337, 30000, 4000, 5000, 2242`), to keep a rescan around 15 to 30 seconds. Hosts found through ARP are probed on all known ports.
+- The `/24` blind sweep only runs when the ARP table and the configured hosts found nothing, and only on common ports (`8080, 9931, 1234, 11434, 8000, 1337, 30000, 4000, 5000, 2242`), to keep a rescan around 15 to 30 seconds. Hosts found through ARP are probed on all known ports.
 - The reasoning flag is heuristic (`r1-distill`, `deepseek-r1`, `reasoning`, `thinking`, `qwq`, `gpt-oss`, `magistral`). `supportsReasoningEffort` stays off because no local server implements OpenAI's `reasoning_effort`, and `supportsDeveloperRole` stays off (it is mapped safely to system / user).
